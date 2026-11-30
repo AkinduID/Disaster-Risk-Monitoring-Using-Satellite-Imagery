@@ -8,9 +8,9 @@ from backend.ml.model import FloodModel
 from backend.ml.preprocess import preprocess
 
 
-def segment(model: FloodModel, image: Image.Image) -> np.ndarray:
+def segment(model: FloodModel, image: Image.Image, threshold: float) -> np.ndarray:
     """Run the flood model on one 512x512 tile. Returns (512, 512) uint8, 1 = flood."""
-    return model.predict(preprocess(image))[0]
+    return model.predict(preprocess(image), threshold)[0]
 
 
 def mask_to_png_base64(mask: np.ndarray) -> str:

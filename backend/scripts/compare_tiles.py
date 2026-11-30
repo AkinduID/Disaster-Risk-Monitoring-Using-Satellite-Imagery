@@ -12,6 +12,7 @@ from PIL import Image, ImageDraw
 from backend.core.config import MODEL_PATH
 from backend.ml.model import FloodModel
 from backend.ml.preprocess import preprocess
+from backend.core.config import DEFAULT_THRESHOLD, MODEL_PATH
 
 PANEL = 256
 HEADER = 20
@@ -45,7 +46,7 @@ def main(data_dir: str, n: int = 6) -> None:
         if truth.mean() < 0.01:  # skip tiles with almost no flood
             continue
         image = Image.open(images_dir / name).convert("RGB")
-        pred = model.predict(preprocess(image))[0] == 1
+        pred = model.predict(preprocess(image), DEFAULT_THRESHOLD)[0] == 1
         print(
             f"{name}: mask values {np.unique(raw).tolist()}, "
             f"true flood {truth.mean():.1%}, predicted {pred.mean():.1%}"
