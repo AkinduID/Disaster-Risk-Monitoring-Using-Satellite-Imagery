@@ -7,6 +7,17 @@ from PIL import Image
 
 from api_client import predict
 
+import numpy as np
+
+
+def make_overlay(original: Image.Image, mask: Image.Image, opacity: float) -> Image.Image:
+    base = np.asarray(original.convert("RGB"), dtype=np.float32)
+    flood = np.asarray(mask.convert("L")) > 127
+    tint = np.array([0, 255, 0], dtype=np.float32)  # lime green
+    out = base.copy()
+    out[flood] = (1 - opacity) * base[flood] + opacity * tint
+    return Image.fromarray(out.astype(np.uint8))
+
 st.set_page_config(page_title="Disaster Risk Monitoring", layout="wide")
 st.title("Disaster Risk Monitoring")
 st.caption("Upload a satellite tile to estimate flooded areas.")
@@ -19,7 +30,7 @@ threshold = st.sidebar.slider(
     step=0.05,
     help="Lower finds more flood but raises false alarms; higher is stricter.",
 )
-
+opacity = st.sidebar.slider("Overlay opacity", 0.0, 1.0, 0.6, 0.1)
 uploaded = st.file_uploader("Satellite tile (512×512 PNG)", type=["png"])
 
 
@@ -44,12 +55,15 @@ if uploaded is not None:
 
     mask = Image.open(io.BytesIO(base64.b64decode(result["mask_png_base64"])))
 
-    left, right = st.columns(2)
+    left, middle, right = st.columns(3)
     with left:
         st.subheader("Original")
         st.image(original)
-    with right:
+    with middle:
         st.subheader("Flood mask")
         st.image(mask)
+    with right:
+        st.subheader("Overlay")
+        st.image(make_overlay(original, mask, opacity))
 
     st.metric("Flooded area", f"{result['flooded_fraction']:.1%}")
