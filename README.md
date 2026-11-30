@@ -14,14 +14,6 @@ The application is based on work from NVIDIA DLI's *Disaster Risk Monitoring Usi
 
 > **Scope:** The current inference path handles one pre-composited 512×512 PNG tile at a time. It does not ingest raw satellite scenes, create composites, or georeference predictions.
 
-## Features
-
-- Upload a 512×512 PNG tile and receive a per-pixel flood prediction.
-- Adjust the flood-probability threshold in the UI.
-- View the input, binary prediction mask, and a flood-highlight overlay.
-- Run ONNX Runtime inference with the CPU execution provider.
-- Test the API and preprocessing code; optionally validate predictions against the Sen1Floods11 tile layout.
-
 ## Repository layout
 
 ```text
@@ -40,6 +32,68 @@ The application is based on work from NVIDIA DLI's *Disaster Risk Monitoring Usi
 ├── flood_data/               # Optional local dataset (ignored by Git)
 └── legacy/                   # Course notebooks and earlier prototype
 ```
+
+## Architecture
+
+```mermaid
+flowchart LR
+    user[User]
+
+    subgraph frontend["Streamlit frontend"]
+        ui["main.py<br/>Upload, threshold control, results"]
+        client["api_client.py<br/>HTTP client"]
+        ui --> client
+    end
+
+    subgraph backend["FastAPI backend"]
+        app["main.py<br/>Application and model startup"]
+        config["core/config.py<br/>MODEL_PATH and FLOOD_THRESHOLD"]
+        health["GET /health"]
+        predict["POST /predict"]
+        segmentation["services/segmentation.py"]
+        preprocess["ml/preprocess.py"]
+        model["ml/model.py<br/>ONNX Runtime CPU"]
+
+        app --> health
+        app --> predict
+        config -->|"model path"| app
+        config -->|"default threshold"| predict
+        app -->|"loads at startup"| model
+        predict --> segmentation --> preprocess --> model
+    end
+
+    onnx[("models/resnet18_logits.onnx")]
+    user --> ui
+    client -->|"HTTP multipart request"| predict
+    predict -->|"JSON response"| client
+    onnx -->|"loaded at startup"| model
+```
+
+## Data flow
+
+```mermaid
+flowchart TD
+    tile["Pre-composited 512×512 PNG tile"] --> upload["Upload in Streamlit UI"]
+    threshold["Selected flood threshold"] --> request["Frontend API client"]
+    upload --> request
+    request -->|"multipart PNG + threshold query"| api["FastAPI POST /predict"]
+    api --> validate{"PNG, <= 20 MB,<br/>readable, 512×512,<br/>threshold 0–1?"}
+    validate -->|"No: return HTTP error"| error["400 / 413 / 415 / 422"]
+    validate -->|"Yes"| preprocess["Convert to RGB, scale,<br/>reverse to BGR, CHW float32"]
+    preprocess --> inference["ONNX Runtime CPU inference"]
+    inference --> scores["Class-1 flood probabilities"]
+    scores --> mask["Threshold probabilities<br/>to binary flood mask"]
+    mask --> response["Encode mask as PNG/base64;<br/>calculate flooded fraction"]
+    response -->|"JSON response"| render["Streamlit decodes and displays<br/>tile, mask, overlay, fraction"]
+```
+
+## Features
+
+- Upload a 512×512 PNG tile and receive a per-pixel flood prediction.
+- Adjust the flood-probability threshold in the UI.
+- View the input, binary prediction mask, and a flood-highlight overlay.
+- Run ONNX Runtime inference with the CPU execution provider.
+- Test the API and preprocessing code; optionally validate predictions against the Sen1Floods11 tile layout.
 
 ## Requirements
 
