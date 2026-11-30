@@ -1,21 +1,23 @@
 import io
 
-from fastapi import APIRouter, HTTPException, UploadFile
+from fastapi import APIRouter, HTTPException, Request, UploadFile
 from PIL import Image, UnidentifiedImageError
+from starlette.concurrency import run_in_threadpool
 
+from backend.ml.preprocess import TILE_SIZE
 from backend.schemas.prediction import PredictionResponse
-from backend.services.segmentation import mask_to_png_base64, predict_mask
+from backend.services.segmentation import mask_to_png_base64, segment
 
 router = APIRouter(tags=["prediction"])
 
-ALLOWED_TYPES = {"image/png", "image/jpeg"}
+ALLOWED_TYPES = {"image/png"}  # lossless only: JPEG artifacts change the model's input
 MAX_BYTES = 20 * 1024 * 1024  # 20 MB
 
 
 @router.post("/predict", response_model=PredictionResponse)
-async def predict(file: UploadFile) -> PredictionResponse:
+async def predict(file: UploadFile, request: Request) -> PredictionResponse:
     if file.content_type not in ALLOWED_TYPES:
-        raise HTTPException(status_code=415, detail="Only PNG or JPEG images are supported")
+        raise HTTPException(status_code=415, detail="Only PNG images are supported")
 
     data = await file.read()
     if len(data) > MAX_BYTES:
@@ -27,7 +29,18 @@ async def predict(file: UploadFile) -> PredictionResponse:
     except (UnidentifiedImageError, OSError) as exc:
         raise HTTPException(status_code=400, detail="Could not read the file as an image") from exc
 
-    mask = predict_mask(image)
+    if image.size != (TILE_SIZE, TILE_SIZE):
+        raise HTTPException(
+            status_code=422,
+            detail=(
+                f"Image must be {TILE_SIZE}x{TILE_SIZE} pixels "
+                f"(got {image.width}x{image.height}). Larger scenes will need tiling."
+            ),
+        )
+
+    # Inference is CPU-bound; run it in a thread so the event loop stays responsive.
+    mask = await run_in_threadpool(segment, request.app.state.model, image)
+
     return PredictionResponse(
         filename=file.filename or "upload",
         width=image.width,

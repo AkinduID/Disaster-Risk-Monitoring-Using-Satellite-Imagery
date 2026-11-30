@@ -4,15 +4,13 @@ import io
 import numpy as np
 from PIL import Image
 
+from backend.ml.model import FloodModel
+from backend.ml.preprocess import preprocess
 
-def predict_mask(image: Image.Image) -> np.ndarray:
-    """Placeholder 'model': dark pixels count as water (SAR water is dark).
 
-    Returns a boolean array of shape (height, width).
-    Replace the body with real inference later; the signature stays the same.
-    """
-    gray = np.asarray(image.convert("L"))
-    return gray < 80
+def segment(model: FloodModel, image: Image.Image) -> np.ndarray:
+    """Run the flood model on one 512x512 tile. Returns (512, 512) uint8, 1 = flood."""
+    return model.predict(preprocess(image))[0]
 
 
 def mask_to_png_base64(mask: np.ndarray) -> str:
