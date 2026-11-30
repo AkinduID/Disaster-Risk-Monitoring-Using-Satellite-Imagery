@@ -11,7 +11,7 @@ st.set_page_config(page_title="Disaster Risk Monitoring", layout="wide")
 st.title("Disaster Risk Monitoring")
 st.caption("Upload a satellite image to estimate flooded areas.")
 
-uploaded = st.file_uploader("Satellite image", type=["png", "jpg", "jpeg"])
+uploaded = st.file_uploader("Satellite tile (512×512 PNG)", type=["png"])
 
 if uploaded is not None:
     data = uploaded.getvalue()
