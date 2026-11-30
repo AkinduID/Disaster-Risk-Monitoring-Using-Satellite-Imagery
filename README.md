@@ -6,6 +6,7 @@
 <a href="https://code.visualstudio.com/"><img src="https://custom-icon-badges.demolab.com/badge/Visual%20Studio%20Code-0078d7.svg?logo=visualstudiocode&logoColor=white"/></a>
 <a href="https://jupyter.org/"><img src="https://img.shields.io/badge/Jupyter-F37626?style=flat&logo=jupyter&logoColor=white"/></a>
 <a href="https://onnx.ai/"><img src="https://img.shields.io/badge/ONNX-005CED?logo=ONNX&logoColor=white"/></a>
+<a href="https://docs.astral.sh/uv/"><img src="https://img.shields.io/badge/uv-261230.svg?logo=uv&logoColor=#de5fe9"/></a>
 
 FloodNex is a flood-segmentation application for Sentinel-1 satellite image tiles. A FastAPI backend runs an ONNX model, and a Streamlit frontend lets you upload a tile and inspect the predicted flood mask and overlay.
 
