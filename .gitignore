@@ -1,3 +1,8 @@
 __pycache__
 backend/.venv
 frontend/.venv
+
+backend/models
+backend/reports
+
+flood_data
