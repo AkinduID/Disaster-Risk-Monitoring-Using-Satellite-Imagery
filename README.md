@@ -1,5 +1,15 @@
 # Disaster Risk Monitoring Using Satellite Imagery
 
+<a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white"/></a>
+<a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-FF4B4B?style=flat&logo=streamlit&logoColor=white"/></a>
+<a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-009688?style=flat&logo=fastapi&logoColor=white"/></a>
+<a href="https://code.visualstudio.com/"><img src="https://custom-icon-badges.demolab.com/badge/Visual%20Studio%20Code-0078d7.svg?logo=visualstudiocode&logoColor=white"/></a>
+<a href="https://jupyter.org/"><img src="https://img.shields.io/badge/Jupyter-F37626?style=flat&logo=jupyter&logoColor=white"/></a>
+<a href="https://opencv.org/">
+<img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=flat&logo=opencv&logoColor=white"/></a>
+<a href="https://onnx.ai/"><img src="https://img.shields.io/badge/ONNX-005CED?logo=ONNX&logoColor=white"/></a>
+<a href="https://docs.nvidia.com/cuda/"><img src="https://img.shields.io/badge/CUDA-76B900?logo=nvidia&logoColor=fff"/></a>
+
 A flood-detection web app built on Sentinel-1 SAR imagery. A FastAPI backend runs a U-Net segmentation model (ONNX Runtime) and a Streamlit frontend lets you upload an image tile and see the predicted flood mask.
 
 The model and the original notebooks come from the NVIDIA DLI short course *Disaster Risk Monitoring Using Satellite Imagery*, which I completed. This repository turns that course work into a standalone application.
