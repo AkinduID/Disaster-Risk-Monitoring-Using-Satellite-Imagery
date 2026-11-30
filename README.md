@@ -1,109 +1,88 @@
-# Disaster Risk Monitoring Using Satellite Imagery
+# FloodNex — Deep Learning-Powered Flood Risk Monitoring Using Satellite Imagery
 
 <a href="https://www.python.org/"><img src="https://img.shields.io/badge/Python-3776AB?style=flat&logo=python&logoColor=white"/></a>
 <a href="https://streamlit.io/"><img src="https://img.shields.io/badge/Streamlit-FF4B4B?style=flat&logo=streamlit&logoColor=white"/></a>
 <a href="https://fastapi.tiangolo.com/"><img src="https://img.shields.io/badge/FastAPI-009688?style=flat&logo=fastapi&logoColor=white"/></a>
 <a href="https://code.visualstudio.com/"><img src="https://custom-icon-badges.demolab.com/badge/Visual%20Studio%20Code-0078d7.svg?logo=visualstudiocode&logoColor=white"/></a>
 <a href="https://jupyter.org/"><img src="https://img.shields.io/badge/Jupyter-F37626?style=flat&logo=jupyter&logoColor=white"/></a>
-<a href="https://opencv.org/">
-<img src="https://img.shields.io/badge/OpenCV-5C3EE8?style=flat&logo=opencv&logoColor=white"/></a>
 <a href="https://onnx.ai/"><img src="https://img.shields.io/badge/ONNX-005CED?logo=ONNX&logoColor=white"/></a>
-<a href="https://docs.nvidia.com/cuda/"><img src="https://img.shields.io/badge/CUDA-76B900?logo=nvidia&logoColor=fff"/></a>
 
-A flood-detection web app built on Sentinel-1 SAR imagery. A FastAPI backend runs a U-Net segmentation model (ONNX Runtime) and a Streamlit frontend lets you upload an image tile and see the predicted flood mask.
+FloodNex is a flood-segmentation application for Sentinel-1 satellite image tiles. A FastAPI backend runs an ONNX model, and a Streamlit frontend lets you upload a tile and inspect the predicted flood mask and overlay.
 
-The model and the original notebooks come from the NVIDIA DLI short course *Disaster Risk Monitoring Using Satellite Imagery*, which I completed. This repository turns that course work into a standalone application.
+The application is based on work from NVIDIA DLI's *Disaster Risk Monitoring Using Satellite Imagery* course. The original course notebooks and an earlier prototype are retained in `legacy/` for reference.
 
-> **Status: early development.** The inference path works end to end for 512×512 tiles. Raw scene handling, in-app training and deployment are still planned (see the [roadmap](#roadmap)).
+> **Scope:** The current inference path handles one pre-composited 512×512 PNG tile at a time. It does not ingest raw satellite scenes, create composites, or georeference predictions.
 
-## What works today
+## Features
 
-- Upload a 512×512 PNG composite tile and get back a flood mask and the flooded fraction of the tile.
-- Real model inference on CPU with ONNX Runtime (no GPU needed to run the app).
-- Streamlit UI showing the original tile next to the predicted mask.
-- Automated tests for the API and the preprocessing code, plus a script to validate the model against the dataset.
+- Upload a 512×512 PNG tile and receive a per-pixel flood prediction.
+- Adjust the flood-probability threshold in the UI.
+- View the input, binary prediction mask, and a flood-highlight overlay.
+- Run ONNX Runtime inference with the CPU execution provider.
+- Test the API and preprocessing code; optionally validate predictions against the Sen1Floods11 tile layout.
 
-## Project structure
+## Repository layout
 
-```
+```text
 .
-├── backend/                   # FastAPI service (uv project)
-│   ├── pyproject.toml
-│   ├── models/                # ONNX model goes here (not tracked in git)
-│   ├── scripts/
-│   │   └── validate_model.py  # scores the model on dataset tiles
+├── backend/                  # FastAPI API and ONNX inference
+│   ├── models/               # Local model files (ignored by Git)
+│   ├── scripts/              # Model export helper and validation utilities
 │   ├── src/backend/
-│   │   ├── main.py            # app creation, model loading at startup
-│   │   ├── api/               # routers: health, predict
-│   │   ├── core/config.py     # settings (model path)
-│   │   ├── ml/                # preprocessing and ONNX model wrapper
-│   │   ├── schemas/           # request/response models
-│   │   └── services/          # application logic, no FastAPI imports
+│   │   ├── api/              # Health and prediction endpoints
+│   │   ├── core/config.py    # Model path and default threshold
+│   │   ├── ml/               # Image preprocessing and model wrapper
+│   │   ├── schemas/          # Prediction response schema
+│   │   └── services/         # Segmentation and mask encoding
 │   └── tests/
-├── frontend/                  # Streamlit app (uv project)
-│   ├── main.py
-│   └── api_client.py
-└── legacy/                    # original course notebooks and first prototype (reference only)
+├── frontend/                 # Streamlit application and API client
+├── flood_data/               # Optional local dataset (ignored by Git)
+└── legacy/                   # Course notebooks and earlier prototype
 ```
 
-## Prerequisites
+## Requirements
 
-- [uv](https://docs.astral.sh/uv/) (it installs the right Python version for you; the projects target Python 3.12)
-- Git
-- The trained model file and, optionally, the dataset (see [Model and data](#model-and-data))
+- Python 3.12 or later
+- [uv](https://docs.astral.sh/uv/)
+- A compatible ONNX model file (see [Model setup](#model-setup))
+- The Sen1Floods11-derived dataset is only needed for model validation
 
-Install uv:
+Install `uv` using the [official instructions](https://docs.astral.sh/uv/getting-started/installation/).
 
-```bash
-# macOS / Linux
-curl -LsSf https://astral.sh/uv/install.sh | sh
+## Install
 
-# Windows (PowerShell)
-powershell -ExecutionPolicy ByPass -c "irm https://astral.sh/uv/install.ps1 | iex"
-```
-
-## Setup
+Clone the repository, then install each project's dependencies in its own directory:
 
 ```bash
 git clone https://github.com/AkinduID/Disaster-Risk-Monitoring-Using-Satellite-Imagery.git
 cd Disaster-Risk-Monitoring-Using-Satellite-Imagery
 
-# install backend dependencies
 cd backend
 uv sync
 
-# install frontend dependencies
 cd ../frontend
 uv sync
 ```
 
-Each project has its own virtual environment, so you never need to activate one manually. Use `uv run <command>` inside the project folder.
+Run commands with `uv run` from the corresponding project directory; each project has a separate environment.
 
-## Model and data
+## Model setup
 
-The model file and the dataset are **not stored in this repository**.
+Model files are excluded from Git. The backend defaults to `backend/models/resnet18_logits.onnx`, which must expose the pre-argmax tensor used by the inference code.
 
-**Model.** Place the exported ONNX file at:
+If you have the original `resnet18.onnx` model, place it in `backend/models/`, then create the logits-output model:
 
-```
-backend/models/resnet18.onnx
-```
-
-or point to it with the `MODEL_PATH` environment variable. The backend refuses to start if the file is missing.
-
-The model is a TAO U-Net with a ResNet-18 backbone, fine-tuned from an NVIDIA NGC pretrained model on the course dataset (5 epochs, batch size 1, `cross_dice_sum` loss). To produce your own, follow the notebooks in `legacy/notebooks/` inside the NVIDIA DLI environment and export `resnet18.onnx` from the model export step.
-
-**Dataset.** The course data is derived from [Sen1Floods11](https://github.com/cloudtostreet/Sen1Floods11). The validation script expects this layout:
-
-```
-<dataset_dir>/
-├── images/all_images/*.png    # 512×512 3-channel composites
-└── masks/all_masks/*.png      # masks with 0 = not flood, 255 = flood
+```bash
+cd backend
+uv sync --group dev
+uv run python scripts/add_logits_output.py
 ```
 
-## Running the app
+This writes `backend/models/resnet18_logits.onnx`. Alternatively, set `MODEL_PATH` to a compatible logits-output ONNX model. The backend reports a startup error if the configured file is missing.
 
-Start the two services in separate terminals.
+## Run locally
+
+Start the backend and frontend in separate terminals.
 
 **Backend** (from `backend/`):
 
@@ -111,8 +90,8 @@ Start the two services in separate terminals.
 uv run fastapi dev src/backend/main.py
 ```
 
-- API: http://127.0.0.1:8000
-- Interactive docs: http://127.0.0.1:8000/docs
+- API: <http://127.0.0.1:8000>
+- Interactive API documentation: <http://127.0.0.1:8000/docs>
 
 **Frontend** (from `frontend/`):
 
@@ -120,91 +99,106 @@ uv run fastapi dev src/backend/main.py
 uv run streamlit run main.py
 ```
 
-- App: http://localhost:8501
+- App: <http://localhost:8501>
 
 ### Configuration
 
-| Variable      | Used by  | Default                          | Purpose                              |
-| ------------- | -------- | -------------------------------- | ------------------------------------ |
-| `MODEL_PATH`  | backend  | `backend/models/resnet18.onnx`   | Location of the ONNX model           |
-| `BACKEND_URL` | frontend | `http://127.0.0.1:8000`          | Where the frontend finds the backend |
+| Variable | Component | Default | Description |
+| --- | --- | --- | --- |
+| `MODEL_PATH` | Backend | `backend/models/resnet18_logits.onnx` | Path to the logits-output ONNX model |
+| `FLOOD_THRESHOLD` | Backend | `0.3` | Default probability threshold for classifying a pixel as flood |
+| `BACKEND_URL` | Frontend | `http://127.0.0.1:8000` | Base URL used by the frontend to call the API |
 
-Example (PowerShell): `$env:BACKEND_URL = "http://localhost:9000"`
+The frontend's threshold slider passes its selected value to the backend for each prediction. For example, in PowerShell:
+
+```powershell
+$env:BACKEND_URL = "http://localhost:9000"
+```
+
+## Input format and preprocessing
+
+Upload a lossless PNG that is exactly 512×512 pixels. The image should be a three-channel composite tile in the format expected by the trained model; a screenshot or an arbitrary RGB image is not a substitute for the satellite composite.
+
+The backend converts the image to RGB, scales pixel values using `(x - 127.5) * 0.00784313725490196`, changes the channel order to BGR, and passes a `float32` tensor with shape `(1, 3, 512, 512)` to the model. The output is a binary mask where class `1` represents flood.
 
 ## API
 
 ### `GET /health`
 
-Returns `{"status": "ok"}`.
+Returns the service health status:
+
+```json
+{"status": "ok"}
+```
 
 ### `POST /predict`
 
-Multipart upload with one field, `file`: a **512×512 PNG** composite tile. Other sizes and formats are rejected (415 for non-PNG, 422 for the wrong size).
+Send a PNG tile as multipart form data in the `file` field. The optional `threshold` query parameter must be between `0` and `1`; if omitted, the configured default is used.
 
 ```bash
-curl -F "file=@tile.png" http://127.0.0.1:8000/predict
+curl -F "file=@tile.png" "http://127.0.0.1:8000/predict?threshold=0.3"
 ```
 
-Response:
+Successful responses contain the original filename, image dimensions, threshold, flooded-pixel fraction, and a base64-encoded PNG mask:
 
 ```json
 {
   "filename": "tile.png",
   "width": 512,
   "height": 512,
+  "threshold": 0.3,
   "flooded_fraction": 0.078,
   "mask_png_base64": "iVBORw0KGgo..."
 }
 ```
 
-`mask_png_base64` is a PNG where white pixels are predicted flood.
+The decoded mask is black for non-flood pixels and white for predicted flood pixels. Invalid media types return `415`, unreadable image data returns `400`, images with the wrong dimensions or thresholds return `422`, and uploads larger than 20 MB return `413`.
 
-## Model input format
+## Tests and model validation
 
-The model expects a 3-channel composite built from the two Sentinel-1 polarizations:
-
-| Channel | Content                                              |
-| ------- | ---------------------------------------------------- |
-| R       | VV, clipped to 0–1, values above 0.7 set to 0        |
-| G       | VH, clipped to 0–1                                   |
-| B       | VV / VH ratio, clipped to 0–1                        |
-
-Before inference the tile is scaled with `(x - 127.5) * 0.00784313725490196`, converted to **BGR** channel order, and reshaped to `(1, 3, 512, 512)`. The output is a per-pixel class map: `0` = not flood, `1` = flood. Screenshots or browser-exported images are not valid input.
-
-## Testing and validation
+Run the backend tests and linter from `backend/`:
 
 ```bash
-cd backend
-uv run pytest            # unit and API tests
-uv run ruff check .      # linting
+uv run pytest
+uv run ruff check .
 ```
 
-Score the model against the dataset (pooled IoU, precision and recall):
+The real-model prediction tests are skipped if the configured model file is unavailable.
+
+For validation, provide a dataset directory containing matching PNG images and masks:
+
+```text
+<dataset_dir>/
+├── images/
+│   └── all_images/*.png
+└── masks/
+    └── all_masks/*.png
+```
+
+Run the validator from `backend/`; it samples up to 100 tiles by default and reports IoU, precision, and recall at several thresholds. Pass an optional second argument to choose the maximum number of tiles:
 
 ```bash
-uv run python scripts/validate_model.py "<path to dataset_dir>"
+uv run python scripts/validate_model.py "<dataset_dir>" 100
 ```
 
-Current baseline on 100 tiles sampled from the full dataset (training and validation tiles mixed, so the numbers are optimistic): IoU 0.349, precision 0.76, recall 0.39. The model tends to under-predict flood, which is expected after only 5 training epochs.
+To generate a visual comparison of predictions and ground truth:
 
-## Roadmap
+```bash
+uv run python scripts/compare_tiles.py "<dataset_dir>" 6
+```
 
-- [x] FastAPI backend and Streamlit frontend
-- [x] Real model inference with ONNX Runtime
-- [ ] Handle full scenes: tiling, stitching, building the composite from raw VV and VH bands
-- [ ] Georeferenced output: flood polygons (GeoJSON), area in km², map view
-- [ ] Training and validation pipeline with a proper held-out set
-- [ ] MLOps: experiment tracking, model registry, reproducible runs
-- [ ] Docker setup and hosted deployment
+The comparison image is written to `backend/reports/comparison.png`.
 
-## Legacy code
+## Current limitations and roadmap
 
-`legacy/` holds the original course notebooks and my first Streamlit prototype. They are kept for reference and will be removed later.
+- Input is limited to pre-composited 512×512 tiles; full-scene tiling and stitching are not implemented.
+- The application does not currently generate georeferenced flood polygons, calculate area in km², or provide a map view.
+- A reproducible training pipeline, held-out evaluation, experiment tracking, model registry, Docker setup, and hosted deployment are not implemented.
 
 ## Acknowledgements
 
-- NVIDIA Deep Learning Institute, *Disaster Risk Monitoring Using Satellite Imagery*, for the course, notebooks and the NGC pretrained model.
-- Bonafilia, D., Tellman, B., Anderson, T., Issenberg, E. (2020). *Sen1Floods11: a georeferenced data set to train and test deep learning flood algorithms for Sentinel-1.* CVPR Workshops, pp. 210–211. Data provided by [Cloud to Street](https://www.cloudtostreet.ai/).
+- NVIDIA Deep Learning Institute, *Disaster Risk Monitoring Using Satellite Imagery*, for the course materials, notebooks, and pretrained model workflow.
+- Bonafilia, D., Tellman, B., Anderson, T., and Issenberg, E. (2020). *Sen1Floods11: a georeferenced data set to train and test deep learning flood algorithms for Sentinel-1.* CVPR Workshops, pp. 210–211. Data provided by [Cloud to Street](https://www.cloudtostreet.ai/).
 - Contains modified Copernicus Sentinel-1 data.
 
-The course materials and the dataset have their own terms, so check them before redistributing anything derived from them.
+The course materials and dataset have their own terms; review them before redistributing materials or derived data.
