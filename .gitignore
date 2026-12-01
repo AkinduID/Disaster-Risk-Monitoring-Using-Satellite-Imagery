@@ -6,3 +6,5 @@ backend/models
 backend/reports
 
 flood_data
+
+raw_data
