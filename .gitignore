@@ -4,6 +4,7 @@ frontend/.venv
 
 backend/models
 backend/reports
+backend/.env
 
 flood_data
 
