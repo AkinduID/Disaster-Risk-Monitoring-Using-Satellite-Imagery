@@ -12,7 +12,7 @@ FloodNex is a flood-segmentation application for Sentinel-1 satellite image tile
 
 The application is based on work from NVIDIA DLI's *Disaster Risk Monitoring Using Satellite Imagery* course. The original course notebooks and an earlier prototype are retained in `legacy/` for reference.
 
-> **Scope:** The current inference path handles one pre-composited 512×512 PNG tile at a time. It does not ingest raw satellite scenes, create composites, or georeference predictions.
+> **Scope:** The live API and UI handle one pre-composited 512×512 PNG tile at a time. They do not ingest raw satellite scenes, create composites, or georeference predictions.
 
 ## Repository layout
 
@@ -20,18 +20,30 @@ The application is based on work from NVIDIA DLI's *Disaster Risk Monitoring Usi
 .
 ├── backend/                  # FastAPI API and ONNX inference
 │   ├── models/               # Local model files (ignored by Git)
-│   ├── scripts/              # Model export helper and validation utilities
+│   ├── reports/              # Validation outputs and visual comparisons
+│   ├── scripts/              # Model export, validation, and standalone area analysis
 │   ├── src/backend/
 │   │   ├── api/              # Health and prediction endpoints
 │   │   ├── core/config.py    # Model path and default threshold
-│   │   ├── ml/               # Image preprocessing and model wrapper
+│   │   ├── ml/               # Preprocessing, model wrapper, composites, tiling
 │   │   ├── schemas/          # Prediction response schema
-│   │   └── services/         # Segmentation and mask encoding
+│   │   ├── services/         # Tile and scene segmentation helpers
+│   │   └── sources/          # Copernicus Data Space client
 │   └── tests/
 ├── frontend/                 # Streamlit application and API client
-├── flood_data/               # Optional local dataset (ignored by Git)
+├── flood_data/               # Optional local Sen1Floods11 data (ignored by Git)
+├── raw_data/                 # Sentinel-1 and hand-labeled source GeoTIFFs
 └── legacy/                   # Course notebooks and earlier prototype
 ```
+
+The live API and Streamlit app handle uploaded PNG tiles. A separate `backend/scripts/flood_area.py` command-line workflow uses the scene, composite, and Copernicus Data Space modules to analyze a geographic area; it is not connected to the API or UI.
+
+## Data and assets
+
+- Running the app does not require the Sen1Floods11 dataset. It requires a compatible ONNX model and a pre-composited 512×512 PNG tile to analyze.
+- `flood_data/` contains optional Sen1Floods11 metadata/catalog and image/mask data when available locally. It is used by validation scripts, not by the live prediction endpoint.
+- `raw_data/` contains Sentinel-1 and hand-labeled GeoTIFF source data for research and preprocessing. The live endpoint does not read these files.
+- The original notebooks and prototype in `legacy/` are reference material and are not part of the current app runtime.
 
 ## Architecture
 
@@ -62,11 +74,27 @@ flowchart LR
         predict --> segmentation --> preprocess --> model
     end
 
+    subgraph area["Standalone area analysis (not exposed via API/UI)"]
+        cli["scripts/flood_area.py"]
+        flood["services/flood.py"]
+        cdse["sources/cdse.py<br/>Copernicus Data Space"]
+        composite["ml/composite.py"]
+        scene["services/scene.py + ml/tiling.py"]
+        outputs["Georeferenced mask, overlay,<br/>and flooded-area summary"]
+
+        cli --> flood -->|"request area and acquisition"| cdse
+        cdse -->|"Sentinel-1 VV/VH data"| flood
+        flood --> composite --> scene -->|"tile inference"| model
+        model -->|"predictions"| flood
+        flood --> outputs
+    end
+
     onnx[("models/resnet18_logits.onnx")]
     user --> ui
     client -->|"HTTP multipart request"| predict
     predict -->|"JSON response"| client
     onnx -->|"loaded at startup"| model
+    cli -->|"loads model and CDSE credentials"| config
 ```
 
 ## Data flow
@@ -85,6 +113,15 @@ flowchart TD
     scores --> mask["Threshold probabilities<br/>to binary flood mask"]
     mask --> response["Encode mask as PNG/base64;<br/>calculate flooded fraction"]
     response -->|"JSON response"| render["Streamlit decodes and displays<br/>tile, mask, overlay, fraction"]
+
+    subgraph standalone["Separate CLI area-analysis flow (not connected to the UI/API)"]
+        area["WGS84 bounding box<br/>and acquisition time"] --> script["scripts/flood_area.py"]
+        script --> cdse["CDSE Process API<br/>fetch Sentinel-1 VV/VH at 10 m"]
+        cdse --> composite["Build model composite"]
+        composite --> tiling["Tile scene and run ONNX inference"]
+        tiling --> georef["Mask no-data pixels;<br/>compute flooded area"]
+        georef --> files["Write georeferenced flood_mask.tif<br/>and flood_overlay.png"]
+    end
 ```
 
 ## Features
@@ -246,8 +283,9 @@ The comparison image is written to `backend/reports/comparison.png`.
 
 ## Current limitations and roadmap
 
-- Input is limited to pre-composited 512×512 tiles; full-scene tiling and stitching are not implemented.
-- The application does not currently generate georeferenced flood polygons, calculate area in km², or provide a map view.
+- The live API and UI accept only pre-composited 512×512 tiles. Backend helpers for composites and tiled scene segmentation exist, but are not yet exposed as an end-to-end scene workflow.
+- The live application does not currently retrieve satellite data, generate georeferenced flood polygons, calculate area in km², or provide a map view.
+- The standalone area-analysis script downloads and segments a bounded area, but is a command-line workflow rather than an API or UI feature.
 - A reproducible training pipeline, held-out evaluation, experiment tracking, model registry, Docker setup, and hosted deployment are not implemented.
 
 ## Acknowledgements
