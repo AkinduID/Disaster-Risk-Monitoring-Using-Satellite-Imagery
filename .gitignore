@@ -1,11 +1,42 @@
-__pycache__
-backend/.venv
-frontend/.venv
+# Python bytecode and caches
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+.coverage.*
+htmlcov/
 
-backend/models
-backend/reports
-backend/.env
+# Virtual environments
+.venv/
+venv/
+ENV/
 
-flood_data
+# Local environment variables and secrets
+.env
+.env.*
+!.env.example
+**/.streamlit/secrets.toml
 
-raw_data
+# Build and package artifacts
+build/
+dist/
+*.egg-info/
+
+# Notebook and application artifacts
+.ipynb_checkpoints/
+*.log
+
+# Operating-system files
+.DS_Store
+Thumbs.db
+Desktop.ini
+
+# Local datasets and generated backend outputs
+/flood_data/
+/raw_data/
+/backend/models/
+/backend/reports/
+/backend/data/jobs/
