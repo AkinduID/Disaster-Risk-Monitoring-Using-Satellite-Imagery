@@ -1,6 +1,6 @@
 # FloodNex backend
 
-The backend is a FastAPI service that loads an ONNX flood-segmentation model at startup and exposes health and tile-prediction endpoints. The live prediction endpoint accepts one pre-composited 512×512 PNG tile at a time.
+The backend is a FastAPI service that loads an ONNX flood-segmentation model at startup. It exposes health and tile-prediction endpoints, plus acquisition search and asynchronous jobs for Sentinel-1 area analysis.
 
 For the full project overview, see the [repository README](../README.md). For the Streamlit client, see the [frontend README](../frontend/README.md).
 
@@ -50,10 +50,11 @@ The API is available at <http://127.0.0.1:8000>. Interactive documentation is at
 | --- | --- | --- |
 | `MODEL_PATH` | `models/resnet18_logits.onnx` | Path to the logits-output ONNX model |
 | `FLOOD_THRESHOLD` | `0.3` | Default flood-probability threshold |
-| `CDSE_CLIENT_ID` | Empty | Optional Copernicus Data Space client ID for backend CDSE helper use |
-| `CDSE_CLIENT_SECRET` | Empty | Optional Copernicus Data Space client secret for backend CDSE helper use |
+| `CDSE_CLIENT_ID` | Empty | Copernicus Data Space client ID, required for acquisition search and area jobs |
+| `CDSE_CLIENT_SECRET` | Empty | Copernicus Data Space client secret, required for acquisition search and area jobs |
+| `JOBS_DIR` | `data/jobs` | Persistent job records, previews, and georeferenced masks |
 
-The CDSE credentials may be placed in a local `.env` file; start with `.env.example` and keep real credentials private. These credentials are not required for the currently exposed health or prediction endpoints. The CDSE client and scene-processing helpers are not yet wired to an API endpoint or the frontend.
+Set the CDSE credentials in a local `.env` file in this directory (see `.env.example`). Keep real credentials private. Tile prediction and health checks work without CDSE credentials; acquisition search and area-job creation return `503` until credentials are configured.
 
 ## API
 
@@ -76,9 +77,36 @@ The JSON response includes the filename, image dimensions, threshold, flooded-pi
 - `413` for files larger than 20 MB
 - `422` for dimensions other than 512×512 or an out-of-range threshold
 
+### `GET /acquisitions`
+
+Find Sentinel-1 IW acquisition times covering a WGS84 bounding box:
+
+```text
+/acquisitions?west=-64.75&south=-12.23&east=-64.65&north=-12.13&start=2018-02-01&end=2018-03-01
+```
+
+The route returns UTC timestamps as a JSON array. Bounds must be ordered (`west < east`, `south < north`), and the date range must be between 0 and 90 days. CDSE credentials are required.
+
+### `POST /jobs`
+
+Start a Sentinel-1 area analysis. The request body contains `west`, `south`, `east`, `north`, an `acquisition` timestamp from `/acquisitions`, and an optional `threshold` from `0` to `1`:
+
+```json
+{
+  "west": -64.75,
+  "south": -12.23,
+  "east": -64.65,
+  "north": -12.13,
+  "acquisition": "2018-02-15T09:57:20Z",
+  "threshold": 0.3
+}
+```
+
+The endpoint responds with HTTP `202` and a job whose status is `queued`, `running`, `done`, or `failed`. Areas exceeding 4096×4096 pixels on the 10 m grid are rejected. Poll `GET /jobs/{job_id}` for status and results. A completed result includes grid dimensions and CRS, valid-data fraction, flooded fraction, estimated flooded area in km², and download/inference timings. Retrieve its preview at `GET /jobs/{job_id}/preview.png` and its georeferenced mask at `GET /jobs/{job_id}/mask.tif`. Job records and files persist under `JOBS_DIR`; jobs that were in progress when the server stopped are marked failed on startup.
+
 ## Image processing
 
-The backend has two processing paths: the live API processes an uploaded, pre-composited tile, while the separate area-analysis script fetches and processes Sentinel-1 data. Both paths use the same ONNX model and pixel preprocessing.
+The backend has two live processing paths: tile prediction accepts an uploaded, pre-composited tile, while area jobs fetch Sentinel-1 imagery and run tiled inference. Both use the same ONNX model and pixel preprocessing.
 
 ### Uploaded PNG tile
 
@@ -91,9 +119,9 @@ The live `POST /predict` flow processes each upload as follows:
 
 The uploaded image must already be a three-channel composite in the format expected by the trained model. An arbitrary RGB image is not equivalent to a Sentinel-1 composite.
 
-### Standalone Sentinel-1 area analysis
+### Sentinel-1 area analysis
 
-The `scripts/flood_area.py` workflow performs these additional steps; they are not currently exposed through the API or frontend:
+The `/jobs` API workflow and `scripts/flood_area.py` share these processing steps:
 
 1. **Fetch a scene area:** Request Sentinel-1 VV and VH backscatter and a data-availability mask from Copernicus Data Space for the requested bounding box and acquisition time. The helper builds a 10 m UTM grid and downloads large areas in blocks; the overall limit is 4096×4096 pixels.
 2. **Build the three-channel composite:** Convert VV and VH values in dB into an 8-bit RGB image using the reconstructed course-tile recipe:
@@ -102,23 +130,29 @@ The `scripts/flood_area.py` workflow performs these additional steps; they are n
    - Blue encodes the VV/VH ratio, clipped to `[0.2, 1.0]`.
    Missing values are filled with zero for composite generation, but their validity is tracked separately.
 3. **Tile and infer:** Cover the composite with non-overlapping 512×512 tiles, mirror-pad partial tiles at the right and bottom edges, and infer in batches. Each tile uses the same RGB-to-BGR scaling and ONNX model steps as the PNG endpoint. Crop predictions back to the original area dimensions after inference.
-4. **Exclude missing data and write results:** Set predictions at invalid satellite pixels to non-flood, calculate the flooded fraction over valid pixels and estimated area in km², then write a georeferenced `reports/flood_mask.tif` and a visual `reports/flood_overlay.png`.
+4. **Exclude missing data and calculate results:** Set predictions at invalid satellite pixels to non-flood, then calculate the valid-pixel fraction, flooded fraction among valid pixels, and estimated area in km². The API stores a georeferenced `mask.tif` and `preview.png` in the job directory; the CLI writes `reports/flood_mask.tif` and `reports/flood_overlay.png`.
 
-The API path works only with already-composited 512×512 PNGs; it does not ingest raw GeoTIFF scenes or return georeferenced predictions.
+The tile-prediction endpoint remains limited to already-composited 512×512 PNGs. Area jobs accept a WGS84 bounding box and acquisition time; they do not accept uploaded GeoTIFF scenes.
 
 ## Standalone area analysis
 
-The backend also includes a command-line workflow for downloading a bounded Sentinel-1 area from Copernicus Data Space, building a model composite, running tiled inference, and saving georeferenced results. This workflow is separate from the FastAPI endpoints and frontend.
+The backend also includes command-line workflows separate from the FastAPI endpoints and frontend. They require a compatible model and Copernicus Data Space credentials. Copy `.env.example` to `.env` and set `CDSE_CLIENT_ID` and `CDSE_CLIENT_SECRET`; do not commit credentials.
 
-It requires the ONNX model and Copernicus Data Space client credentials. Copy `.env.example` to `.env` and set `CDSE_CLIENT_ID` and `CDSE_CLIENT_SECRET` in that local file. Do not commit credentials.
-
-Run it from this directory with a WGS84 bounding box (`west south east north`) and an acquisition timestamp in UTC:
+Run a single-date flood-extent analysis from this directory with a WGS84 bounding box (`west south east north`) and an acquisition timestamp in UTC:
 
 ```bash
 uv run python scripts/flood_area.py -64.80 -12.28 -64.60 -12.08 2018-02-15T09:57:20
 ```
 
-The script prints the grid size, valid-pixel fraction, flooded-pixel fraction, estimated flooded area, and elapsed time. It writes `reports/flood_mask.tif` with georeferencing and `reports/flood_overlay.png`. The requested area is limited to 4096×4096 pixels at 10 m resolution.
+The script prints the grid size, valid-pixel fraction, flooded-pixel fraction, estimated flooded area, and elapsed time. It writes `reports/flood_mask.tif` and `reports/flood_overlay.png`. The requested area is limited to 4096×4096 pixels at 10 m resolution.
+
+For a before/after comparison, provide the event and reference acquisition times:
+
+```bash
+uv run python scripts/flood_change.py -64.75 -12.23 -64.65 -12.13 2018-02-15T09:57:20 2018-02-03T09:57:20
+```
+
+The change map uses class values `0` for dry/no data, `1` for persistent water, `2` for new flood, and `3` for receded water. Outputs are `reports/flood_change.tif` and `reports/flood_change.png`.
 
 ## Tests and development tools
 
